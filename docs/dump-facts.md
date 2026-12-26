@@ -11,7 +11,7 @@ KernelSU 以内核模块方式加载（`kernelsu` 在 `/proc/modules`，管理�
 | 镜像 | 大小 | SHA-256 |
 | --- | --- | --- |
 | `uefi_a.img` | 5 242 880 | `c128856f9b5c873af8b0330d2172e8e927d64ed4ebd527c59b9b86753326ef9e` |
-| `xbl_a.img` | 4 670 016 | `cf7facc35de36399b335c862b971c9fcd8ca61ba1803a321bf5765c5dcdb1206` |
+| `xbl_a.img` | 3 670 016 | `cf7facc35de36399b335c862b971c9fcd8ca61ba1803a321bf5765c5dcdb1206` |
 | `xbl_config_a.img` | 245 760 | `3bdbaea197cb7685e4ded9854f353ae044a84d0151cec7838d9bcf5d66f4619a` |
 | `abl_a.img` | 1 048 576 | `40efb537462ebafcd547105d044985ac9d228a00659d88cce13336bb62486628` |
 | `imagefv_a.img` | 2 097 152 | `e0119e7bfe8caf57d5a5449a8215c7d56d54e31946d667fe73fff39ad62018b9` |

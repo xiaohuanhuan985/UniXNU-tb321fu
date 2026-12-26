@@ -1,0 +1,198 @@
+schema_version = 1
+
+[device]
+name = "tb321fu"
+soc = "SM8650"
+os_profile = "ipados-17.7.11-21H461"
+summary = "Lenovo Legion Y700 Gen 3 (TB321FU, SM8650) port for UniXNU. Locked bootloader + KernelSU root on the target tablet. Live device dump (16 GB SKU) imported 2026-12-26: dts is generated from the live FDT, vendor_boot layout verified byte-for-byte, UEFI skeleton partially updated. Kernel/firmware builds and on-device boot are next."
+
+[[area]]
+id = "configuration"
+status = "host-verified"
+components = ["SoftwareAES", "XnuPrelink"]
+paths = ["board.toml", "feeds.toml", "configs/**", "local.toml.example", ".github/**", ".gitignore", ".gitattributes"]
+inputs = ["SoC SM8650 (live FDT qcom,kirby; qcom,msm-id 0x241 = 577 on this unit), iPadOS 17.7.11-21H461 arm64 profile, SoftwareAES and XnuPrelink components, sm8650 source pin loolooc/UniXNU-sm8650-common 0ecf7ae0e65eae5f1771edf2c94d93b09b3cf0ef"]
+configuration = ["board.toml: name tb321fu, soc SM8650, soc_source sm8650, os_profile ipados-17.7.11-21H461, components ArmDTPlatform/ArmCpu/SoftwareAES/XnuPrelink/DarwinBoot", "configs/tb321fu_defconfig: CONFIG_XNU_DT_PANIC_REGION=y, CONFIG_XNU_SHENG_PMGR=y, CONFIG_XNU_BUILD_ARCHIVES=y, CONFIG_XNU_NATIVE_UFS/ADRENO not set (bring-up)", "feeds.toml pins sm8650; archives include build-platform-power.py (PMGR bridge)"]
+procedure = ["git clone UniXNU/UniXNU; place this repository next to it as UniXNU-tb321fu", "python unixnu defconfig tb321fu_defconfig -D ../UniXNU-tb321fu", "python unixnu status -D ../UniXNU-tb321fu"]
+findings = ["defconfig resolves against arch arm64, os ipados-17.7.11-21H461, soc UniXNU-sm8650-common 0ecf7ae0e65e and this device repository; status lists 57 arch/soc patches, none from the device (patches/xnu/series is empty)", "The sm8650 profile selects CONFIG_XNU_NATIVE_ADRENO=y; the device defconfig keeps the tb710fu bring-up line '# CONFIG_XNU_NATIVE_ADRENO is not set' for parity", "Verified on Windows (not a documented build host; the CLI prints a platform notice but resolves the config); the kernel step still needs macOS with Xcode or the Linux toolchain"]
+completion = ["A clean checkout resolves defconfig and status on the documented host with the SoC feed fetched and the device pin complete."]
+limits = ["No kernel/tree/build has run yet: they need a Linux host (toolchain) or macOS runner.", "OS profile is the arm64 iPadOS 17 bring-up path of tb710fu; macOS 27.3 is not targeted."]
+next_action = ["Push to a fork and run .github/workflows/package.yml (checks on ubuntu, kernel on macos-26)."]
+evidence = [
+  {kind = "host", reference = "README.md", command = "python unixnu defconfig tb321fu_defconfig -D ../UniXNU-tb321fu && python unixnu status -D ../UniXNU-tb321fu", revision = "e00c606ebccd83f236ff0118897e5fde92ace5f3", result = "defconfig wrote out/tb321fu/ipados-17.7.11-21H461/tb321fu/.config; status resolved device/arch/soc/os and listed 57 patches"},
+  {kind = "host", reference = "porting.toml", command = "python scripts/porting-record.py check --device ../UniXNU-tb321fu", revision = "e00c606ebccd83f236ff0118897e5fde92ace5f3", result = "tb321fu: 13 structured areas checked"}
+]
+
+[[area]]
+id = "firmware"
+status = "implemented"
+components = ["DarwinBoot"]
+paths = ["proprietary-files.txt", "uefi/**", "scripts/dump-firmware.sh", "docs/dump-facts.md", "board.toml"]
+inputs = ["Read-only dump of the tablet (Android 14 / ZUI 16.1.11.072, slot _a, locked bootloader, KernelSU ADB Root): uefi_a 5 MiB, xbl_a, xbl_config_a, abl_a, imagefv_a, uefisecapp_a, vendor_boot_a, boot_a, dtbo_a, vbmeta_a and live-fdt.dtb", "Mu-Silicium tree with the SM8650 (Lanai) vendor DXE set and uefiplat.cfg — not extracted yet", "No bootloader unlock: target stays locked; flashing must use the tb710fu locked-BL route"]
+configuration = ["board.toml [firmware]: config tb321fu, dsc Platforms/Lenovo/tb321fuPkg/tb321fu.dsc, fd Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd, defines DEVICE_MODEL 0, ENABLE_SECUREBOOT 0", "uefi/Resources/Configs/tb321fu.toml: uefi_fd base 0xA7100000 size 0x300000 (still tb710fu value), header_version 4", "uefi MemoryMapLib.c: PIL_Reserved resized to live mpss_region 0x8bc00000+0xf400000, RAM_High 0x8c0000000+0x340000000, Display_Demura removed; remaining rows still tb710fu values"]
+procedure = ["Run scripts/dump-firmware.sh on the rooted tablet (works with adbd already root or su -c)", "Inspect uefi_a.img (ARM64 ELF at 0, one _FVH at 0x1028, UefiPlatCfg.c / uefiplat.cfg parser, DxeCore.efi)", "Extract vendor DXE + uefiplat.cfg into Binaries/tb321fu and rebuild with Mu-Silicium tooling"]
+findings = ["uefi_a.img starts with an ARM64 ELF header and carries one firmware volume at 0x1028 with the Qualcomm UEFI platform config parser (uefiplat.cfg / uefiplatLA.cfg) and DxeCore.efi; the vendor DXE set has not been extracted yet", "The live FDT reserved-memory differs from mainline: stock reserves mpss_region@8bc00000+0xf400000, mpss_dsm@86b00000+0x4900000, mpss_dsm_region_2@8b400000+0x800000, qlink_logging@84800000, chipinfo@81cf4000, lost_reg_mem@9b09c000, q6_mpss_dtb@9b000000; no pvmfw node", "Stock boot_a is header v4 with ramdisk_size 0 (35 289 600 B kernel); vendor_boot_a is v4 page 4096, kernel_addr 0x8000, ramdisk_addr 0x1000000, tags_addr 0x100, dtb_addr 0x1f00000, partition 100 663 296 B", "The tb321fuPkg DSC still references Binaries/tb321fu (vendor DXE infs from APRIORI/DXE/RAW lists); those binaries cannot be synthesised"]
+completion = ["SILICIUM_UEFI.fd builds against TB321FU's own MemoryMapLib values, boots on the locked tablet through the slot-B route, publishes the framebuffer and hands off to DarwinBoot."]
+limits = ["No firmware FD has been built; vendor DXE and uefiplat.cfg are not extracted; MemoryMapLib rows other than PIL/RAM_High are unverified.", "Bootloader unlock is out of scope by user instruction; device stays locked."]
+next_action = ["Parse xbl_config_a.img / uefi_a.img to finish MemoryMapLib.c and populate uefi/.../Binaries/tb321fu."]
+evidence = [
+  {kind = "source", reference = "docs/dump-facts.md", result = "Live device dump facts: image list with SHA-256, boot/vendor_boot headers, uefi_a structure, live memory map"}
+]
+
+[[area]]
+id = "cpu"
+status = "planned"
+components = ["ArmDTPlatform", "ArmCpu"]
+paths = ["dts/tb321fu.dts", "scripts/gen-board-dts.py", "configs/tb321fu_defconfig"]
+inputs = ["SM8650 8 cores: 2x Cortex-A520 (part 0xd80) + 5x Cortex-A720 (0xd81) + 1x Cortex-X4, live /proc/cpuinfo agrees", "GICv3 from sm8650.dtsi, PSCI SMC, arch timer 19200000 Hz"]
+configuration = ["dts/tb321fu.dts includes sm8650.dtsi (cpus node, cpu0..cpu7, timebase 19200000) and enables all 8 cores; no unixnu,cluster-type", "CONFIG_XNU_ARM_DT_PLATFORM=y, CONFIG_XNU_ARMCPU=y"]
+procedure = ["Regenerate dts from live-fdt.dtb, compile with dtc against the pinned sm8650.dtsi"]
+findings = ["Live FDT cpu@0 reg <0x0 0x0> with PSCI enable-method, 8 cores enabled; matches the sm8650.dtsi topology (all 8 needed, unlike tb710fu which disabled a fused core)"]
+completion = ["Every enabled CPU reaches its entry checkpoint and timer/IPI handling works on each core."]
+limits = ["Not tested on hardware; MPIDR values of the remaining cores not diffed against the live FDT yet."]
+next_action = ["Compare every /cpus/cpu@N reg of the live FDT with sm8650.dtsi before first boot."]
+evidence = []
+
+[[area]]
+id = "memory"
+status = "host-verified"
+components = []
+paths = ["dts/tb321fu.dts", "scripts/gen-board-dts.py", "scripts/check-memory-map.py", "docs/dump-facts.md", "uefi/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c"]
+inputs = ["Live /sys/firmware/fdt of the 16 GB SKU: /memory reg with 13 DDR runs and /reserved-memory (38 static reg regions, 11 dynamic pools)"]
+configuration = ["dts/tb321fu.dts: memory@8c0000000 reg <0x8 0xc0000000 0x3 0x40000000> (13 GiB, largest contiguous run = 5 GiB @0x8c0000000 + adjacent 8 GiB @0xa00000000); 33 no-map reserved regions from the live FDT", "board.toml [payload.adt] owned_memory_size 0x80000000 (2 GiB, inside the 13 GiB run)"]
+procedure = ["Generate: python scripts/gen-board-dts.py <sm8650-lenovo-tb321fu.dtb> firmware-dump/live-fdt.dtb --dtc dtc > dts/tb321fu.dts", "Compile: dtc -q -I dts -O dtb -i <sm8650-common>/dts -o /tmp/tb321fu.dtb dts/tb321fu.dts", "Overlap: python scripts/check-memory-map.py"]
+findings = ["The 16 GB SKU (/proc/meminfo MemTotal 15 641 792 kB) exposes high DDR as 0x8c0000000+5 GiB and 0xa00000000+8 GiB, which merge into one 13 GiB run ending at 0xc00000000", "Mainline DT reserved-memory lacked the modem regions; the generator now emits the live FDT reserved-memory (33 no-map entries) instead of the mainline subset", "check-memory-map.py reports no overlaps between the inherited UEFI Conv rows and the live no-map nodes; UEFI PIL/RAM_High rows updated from the live map, other rows still tb710fu values"]
+completion = ["dts memory window equals the live device's largest contiguous DDR run and every UEFI Conv region avoids the DTS no-map nodes."]
+limits = ["Only the 16 GB SKU was dumped; 12 GB SKU map unknown. SMMU stream IDs and DMA ownership not started."]
+next_action = ["Diff UEFI MemoryMapLib Conv rows against the live no-map list row by row (mpss_dsm, qdss, chipinfo, lost_reg_mem still uncovered) and confirm the 2 GiB owned window placement."]
+evidence = [
+  {kind = "host", reference = "scripts/check-memory-map.py", command = "python scripts/gen-board-dts.py <mainline dtb> firmware-dump/live-fdt.dtb --dtc dtc > dts/tb321fu.dts && dtc -q -I dts -O dtb -i <soc>/dts -o /tmp/tb321fu.dtb dts/tb321fu.dts && python scripts/check-memory-map.py", revision = "e00c606ebccd83f236ff0118897e5fde92ace5f3", result = "dtc exit 0 (29->33 no-map regions); check-memory-map: no overlaps"}
+]
+
+[[area]]
+id = "storage"
+status = "planned"
+components = []
+paths = ["configs/tb321fu_defconfig", "dts/tb321fu.dts"]
+inputs = ["UFS host qcom,sm8650-ufshc and PHY (ufsphy) from sm8650.dtsi; partition list from live /dev/block/by-name (super on sda10, userdata on sda16)"]
+configuration = ["&ufs and &ufsphy enabled in dts/tb321fu.dts; CONFIG_XNU_NATIVE_UFS is not set (bring-up)"]
+procedure = ["Read /proc/partitions and /dev/block/by-name from the rooted tablet (done, device-facts.txt); GPT not parsed yet"]
+findings = ["Live partition table has the expected SM8650 GKI A/B layout: uefi/xbl/xbl_config/abl/boot/vendor_boot/dtbo/vbmeta per slot, super on sda10, userdata on sda16", "LUN layout / GPT contents not dumped yet"]
+completion = ["UFS controller initialises, the GPT is parsed and the persistent Data partition mounts cleanly."]
+limits = ["No storage driver work started."]
+next_action = ["Dump the GPT (sgdisk/parted or read the first sectors of sda) and record the userdata geometry."]
+evidence = []
+
+[[area]]
+id = "display"
+status = "planned"
+components = []
+paths = ["dts/tb321fu.dts", "uefi/Platforms/Lenovo/tb321fuPkg/tb321fu.dsc"]
+inputs = ["Panel Novatek NT36523 DSC Video, 1600x2560 native, rotation 90, reset GPIO 133; THIS unit's boot cmdline selects the BOE variant (qcom,mdss_dsi_kirby_nt36523_boe_dsc_vid), mainline DT only describes CSOT", "Backlight ktz8866 (i2c)"]
+configuration = ["UEFI DSC FB: PcdFrameBufferWidth 2560 x PcdFrameBufferHeight 1600 x 32 (assumed landscape splash)", "No display subsystem nodes in sm8650.dtsi for this board"]
+procedure = ["Check the ABL splash orientation on the device; bring up GOP framebuffer through DarwinBoot"]
+findings = ["Stock cmdline names the BOE panel variant; the mainline board DTS carries the CSOT compatible, so panel identification must key off the stock cmdline/panel type", "tb710fu used a different panel (NT36532 WQHD 3200x2000), its calibration does not carry over"]
+completion = ["Framebuffer hands off from UEFI to DarwinBoot at 2560x1600 and the panel shows the kernel console."]
+limits = ["Only the framebuffer size is configured; no panel/backlight driver exists yet."]
+next_action = ["Confirm splash orientation/stride on the device and pick the BOE NT36523 driver path."]
+evidence = []
+
+[[area]]
+id = "input"
+status = "planned"
+components = []
+paths = ["dts/tb321fu.dts"]
+inputs = ["Touch lenovo,tb321fu-nt36523n-spi: Novatek NT36523N on SPI, reset GPIO 161, IRQ GPIO 162, max 9.6 MHz, fw novatek_ts_csot_fw.bin, pen support", "Haptics aw86937 (i2c)"]
+configuration = ["No touch driver selected in configs/tb321fu_defconfig yet"]
+procedure = ["Read the touch node from the mainline DT; extract the firmware file from the stock system"]
+findings = ["Touch is Novatek NT36523N (SPI); board input area starts from zero"]
+completion = ["Touch reports contacts with correct coordinate mapping to the 2560x1600 framebuffer."]
+limits = ["Not started; firmware blob not extracted."]
+next_action = ["Extract novatek touch firmware / panel config from vendor partitions."]
+evidence = []
+
+[[area]]
+id = "gpu"
+status = "planned"
+components = []
+paths = ["configs/tb321fu_defconfig", "feeds.toml"]
+inputs = ["Adreno 750 (qcom,adreno-43051401) with GMU qcom,adreno-gmu-750.1; UniXNU-sm8650-common kits/Sm8650Platform"]
+configuration = ["soc configs/sm8650.config sets CONFIG_XNU_NATIVE_ADRENO=y; no official SM8650 Adreno component in components.toml yet"]
+procedure = ["Follow UniXNU-houji / tb710fu GPU bring-up once kernel and UEFI boot; supply A750 firmware from the device"]
+findings = ["Same A750 + GMU 750.1 as tb710fu; tb710fu-macos GPU board drivers are the reuse target"]
+completion = ["GPU submits and presents on the framebuffer."]
+limits = ["Blocked on kernel boot; no GPU code in this repository yet."]
+next_action = ["Reuse tb710fu-macos A750 drivers after kernel bring-up; pull A750 firmware from the dump."]
+evidence = []
+
+[[area]]
+id = "network"
+status = "planned"
+components = []
+paths = ["dts/tb321fu.dts"]
+inputs = ["WCN7850 Wi-Fi/BT combo (qcom,wcn7850, firmware path .../wlan/qca_cld/kiwi_v2 in stock cmdline) on PCIe; firmware from stock vendor"]
+configuration = ["Not configured in defconfig"]
+procedure = ["Bring up after boot: PCIe/PMIC votes, MHI, WLAN/BT firmware"]
+findings = ["Stock cmdline sets firmware_class.path .../wlan/qca_cld/kiwi_v2, the board's WLAN firmware directory"]
+completion = ["Wi-Fi interface associates and transfers packets; Bluetooth HCI is up."]
+limits = ["Not started."]
+next_action = ["Pull the kiwi_v2 WLAN/BT firmware from the stock dump and align with tb710fu network area."]
+evidence = []
+
+[[area]]
+id = "audio"
+status = "planned"
+components = []
+paths = ["dts/tb321fu.dts"]
+inputs = ["Audio topology from the mainline TB321FU DT and stock dump; codec/ADSP firmware"]
+configuration = ["Not configured"]
+procedure = ["Defer until kernel boots"]
+findings = ["Live dump shows wcd937x/9378/938x/939x and lpass_cdc_tx_macro_dlkm modules loaded on the stock kernel; board codec choice not pinned yet"]
+completion = ["Speaker/headset playback works through the board codec and ADSP."]
+limits = ["Not started."]
+next_action = ["Inventory the board audio nodes from mainline DT and stock mixer config."]
+evidence = []
+
+[[area]]
+id = "power"
+status = "planned"
+components = []
+paths = ["package/ShengPlatformPower.cpp", "scripts/build-platform-power.py", "dts/tb321fu.dts"]
+inputs = ["PMIC/regulator topology from mainline DT and sm8650.dtsi; battery data from stock dump", "PMGR bridge for AMFI on iPadOS 17"]
+configuration = ["CONFIG_XNU_SHENG_PMGR=y and kernel arg sheng-pmgr=2; package/ShengPlatformPower.cpp + scripts/build-platform-power.py copied from tb710fu (generic to SM8650 + the iPadOS 17 arm64 kernelcache; no hardware power operation)"]
+procedure = ["Build kernel twice: first pass links a no-op sheng_pmgr_run, second pass links the bridge"]
+findings = ["PMGR bridge proven on tb710fu, carries over unchanged"]
+completion = ["Regulators and battery are owned by firmware, the PMGR bridge links, and the kernel reaches userland."]
+limits = ["No board power topology recorded yet."]
+next_action = ["Record TB321FU PMIC/regulator names when the kernel build starts."]
+evidence = []
+
+[[area]]
+id = "packaging"
+status = "host-verified"
+components = []
+paths = ["board.toml", "scripts/package.sh", ".github/workflows/package.yml", "docs/dump-facts.md"]
+inputs = ["Stock boot_a header v4 (kernel 35 289 600 B, ramdisk 0), vendor_boot_a v4 (page 4096, ramdisk_addr 0x1000000, dtb_addr 0x1f00000, partition 96 MiB)", "ADT chip_id 207, owned_memory_size 0x80000000, device unique_chip_id from dump (required at package time, never committed)"]
+configuration = ["board.toml [bootimg.image] header_version 4 (defaults base 0 / kernel_offset 0x8000 / ramdisk_offset 0x1000000 / pagesize 4096 match the stock headers)", "[payload] volume TB321FUESP size_mib 64 kernel_args -v serial=3 sheng-pmgr=2", "[package] unixnu ../UniXNU; [package.defconfig] ipados-17.7.11-21H461 = tb321fu_defconfig"]
+procedure = ["python unixnu vendor_boot --stock firmware-dump/vendor_boot_a.img --ramdisk none --verify-against -o /tmp/vb.img -D UniXNU-tb321fu", "After a kernel build: bash scripts/package.sh"]
+findings = ["unixnu vendor_boot --verify-against reproduces the stock 100 663 296-byte vendor_boot_a.img byte-for-byte (ramdisk 0 bytes at 0x1000, ramdisk address 0x1000000): the UniXNU vendor_boot v4 repack layout is valid for TB321FU", "A 64 MiB payload fits: 64 MiB ramdisk + 5.3 MiB dtb + table + vbmeta < 96 MiB partition", "Locked bootloader: packing must follow tb710fu's testkey AVB signing, slot-b retry and flash-slot-b scripts, none of which are ported yet"]
+completion = ["The package workflow produces a boot image + vendor_boot payload signed and installable on the locked tablet."]
+limits = ["No full package run yet; locked-BL signing scripts not ported; unique_chip_id not provided."]
+next_action = ["Port tb710fu scripts/avb + slot-b-retry.py + android/flash-slot-b.sh to TB321FU and test with fastboot on slot _b."]
+evidence = [
+  {kind = "host", reference = "README.md", command = "python unixnu vendor_boot --stock firmware-dump/vendor_boot_a.img --ramdisk none --verify-against -o ../scratch/vendor_boot_verify.img -D ../UniXNU-tb321fu", revision = "e00c606ebccd83f236ff0118897e5fde92ace5f3", result = "vendor_boot_a.img reproduces byte for byte from its own ramdisk; 100663296 bytes, address 0x1000000"}
+]
+
+[[area]]
+id = "diagnostics"
+status = "planned"
+components = []
+paths = ["configs/tb321fu_defconfig", "scripts/dump-firmware.sh"]
+inputs = ["Framebuffer console (-v), panic screen, pstore/ramoops region (TB321FU location unknown)"]
+configuration = ["kernel_args includes -v, serial=3; panic_screen = true"]
+procedure = ["Read the on-screen log/panic screen after the first boot attempt"]
+findings = ["tb710fu's ramoops-console patch uses tb710fu-only addresses and was not copied; TB321FU needs its own ramoops region from the stock map"]
+completion = ["Logs are readable from the framebuffer and survive a panic for inspection."]
+limits = ["No ramoops support yet."]
+next_action = ["Locate the TB321FU stock ramoops/pstore reservation and add the ramoops console patch."]
+evidence = []
