@@ -5,7 +5,10 @@ Read this before changing the repository. It is the Lenovo Legion Y700 Gen 3 (TB
 ## Current state (2026-12-26)
 
 - Target tablet: TB321FU, 16 GB SKU, **locked bootloader (no BL unlock) + KernelSU root**. Never attempt to
-  unlock the bootloader; flashing plan is the tb710fu locked-BL / slot-B route.
+  unlock the bootloader; flashing uses the locked-BL testkey route ported from tb710fu:
+  stock `vbmeta_a`/`boot_a` are AOSP testkey signed (`2597c218…`), so `scripts/avb/avbsign.py` +
+  `scripts/sign-images.sh` produce slot-b `boot_b`/`vendor_boot_b`/`vbmeta_b`, `scripts/flash-slot-b.sh`
+  writes slot b only from rooted Android, `scripts/slot-b-retry.py` trims boot_b's retry count.
 - `firmware-dump/` holds the read-only device dump (gitignored). Its facts are summarised in `docs/dump-facts.md`.
 - `dts/tb321fu.dts` is generated from `firmware-dump/live-fdt.dtb` by `scripts/gen-board-dts.py`.
   The live FDT is the authoritative source for `/memory` (13 GiB @0x8c0000000 on this 16 GB SKU) and

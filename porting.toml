@@ -74,10 +74,10 @@ id = "storage"
 status = "planned"
 components = []
 paths = ["configs/tb321fu_defconfig", "dts/tb321fu.dts"]
-inputs = ["UFS host qcom,sm8650-ufshc and PHY (ufsphy) from sm8650.dtsi; partition list from live /dev/block/by-name (super on sda10, userdata on sda16)"]
+inputs = ["UFS host qcom,sm8650-ufshc and PHY (ufsphy) from sm8650.dtsi; partition list from live /dev/block/by-name (sde: uefi_a/b, xbl_a/b on sdb/sdc; super on sda10, userdata on sda16)"]
 configuration = ["&ufs and &ufsphy enabled in dts/tb321fu.dts; CONFIG_XNU_NATIVE_UFS is not set (bring-up)"]
 procedure = ["Read /proc/partitions and /dev/block/by-name from the rooted tablet (done, device-facts.txt); GPT not parsed yet"]
-findings = ["Live partition table has the expected SM8650 GKI A/B layout: uefi/xbl/xbl_config/abl/boot/vendor_boot/dtbo/vbmeta per slot, super on sda10, userdata on sda16", "LUN layout / GPT contents not dumped yet"]
+findings = ["Live partition table matches the expected SM8650 GKI A/B layout (uefi, xbl, xbl_config, abl, boot, vendor_boot, dtbo, vbmeta, super, userdata on sda16)", "LUN layout / GPT contents not dumped yet"]
 completion = ["UFS controller initialises, the GPT is parsed and the persistent Data partition mounts cleanly."]
 limits = ["No storage driver work started."]
 next_action = ["Dump the GPT (sgdisk/parted or read the first sectors of sda) and record the userdata geometry."]
@@ -171,16 +171,17 @@ evidence = []
 id = "packaging"
 status = "host-verified"
 components = []
-paths = ["board.toml", "scripts/package.sh", ".github/workflows/package.yml", "docs/dump-facts.md"]
+paths = ["board.toml", "scripts/package.sh", ".github/workflows/package.yml", "docs/dump-facts.md", "scripts/sign-images.sh", "scripts/flash-slot-b.sh", "scripts/android/flash-slot-b.sh", "scripts/slot-b-retry.py", "scripts/avb/avbsign.py"]
 inputs = ["Stock boot_a header v4 (kernel 35 289 600 B, ramdisk 0), vendor_boot_a v4 (page 4096, ramdisk_addr 0x1000000, dtb_addr 0x1f00000, partition 96 MiB)", "ADT chip_id 207, owned_memory_size 0x80000000, device unique_chip_id from dump (required at package time, never committed)"]
 configuration = ["board.toml [bootimg.image] header_version 4 (defaults base 0 / kernel_offset 0x8000 / ramdisk_offset 0x1000000 / pagesize 4096 match the stock headers)", "[payload] volume TB321FUESP size_mib 64 kernel_args -v serial=3 sheng-pmgr=2", "[package] unixnu ../UniXNU; [package.defconfig] ipados-17.7.11-21H461 = tb321fu_defconfig"]
 procedure = ["python unixnu vendor_boot --stock firmware-dump/vendor_boot_a.img --ramdisk none --verify-against -o /tmp/vb.img -D UniXNU-tb321fu", "After a kernel build: bash scripts/package.sh"]
-findings = ["unixnu vendor_boot --verify-against reproduces the stock 100 663 296-byte vendor_boot_a.img byte-for-byte (ramdisk 0 bytes at 0x1000, ramdisk address 0x1000000): the UniXNU vendor_boot v4 repack layout is valid for TB321FU", "A 64 MiB payload fits: 64 MiB ramdisk + 5.3 MiB dtb + table + vbmeta < 96 MiB partition", "Locked bootloader: packing must follow tb710fu's testkey AVB signing, slot-b retry and flash-slot-b scripts, none of which are ported yet"]
+findings = ["unixnu vendor_boot --verify-against reproduces the stock 100 663 296-byte vendor_boot_a.img byte-for-byte (ramdisk 0 bytes at 0x1000, ramdisk address 0x1000000): the UniXNU vendor_boot v4 repack layout is valid for TB321FU", "A 64 MiB payload fits: 64 MiB ramdisk + 5.3 MiB dtb + table + vbmeta < 96 MiB partition", "Stock vbmeta_a is AOSP-testkey signed (sha1 2597c218aae470a130f61162feaae70afd97f011) and chains boot (rollback location 3, testkey) / recovery / vbmeta_system while hashing dtbo / init_boot / vendor_boot; boot_a carries a testkey footer with rollback_index 1770249600, os_version 14, security_patch 2024-11-05. This is the same locked-BL testkey layout as tb710fu, so the ported scripts work without a rekey branch", "scripts/sign-images.sh dry run on 2026-12-26 against the real dump (vbmeta_a, boot_a) produced boot_b/vbmeta_b that pass avbsign verify: boot_b 100663296 B with rollback_index 1770249600 and the boot properties copied from boot_a, vbmeta_b 65536 B with the vendor_boot hash recomputed", "scripts/flash-slot-b.sh partitions (vbmeta vbmeta_system pvmfw dtbo vendor_boot init_boot recovery boot) all exist on both slots in the TB321FU by-name list; CI now runs avbsign and slot-b-retry selftests plus bash -n on scripts/android/*.sh"]
 completion = ["The package workflow produces a boot image + vendor_boot payload signed and installable on the locked tablet."]
-limits = ["No full package run yet; locked-BL signing scripts not ported; unique_chip_id not provided."]
-next_action = ["Port tb710fu scripts/avb + slot-b-retry.py + android/flash-slot-b.sh to TB321FU and test with fastboot on slot _b."]
+limits = ["No full package run yet; no signed boot image to flash yet (needs the macOS kernel job output); unique_chip_id not provided."]
+next_action = ["Dispatch the package workflow (GitHub UI: Actions -> package -> Run workflow, kernel=true), build boot.img + vendor_boot.img on the macOS runner, then scripts/sign-images.sh firmware-dump images and scripts/flash-slot-b.sh images/slot-b --write from rooted Android (never unlock BL, never write slot a)."]
 evidence = [
-  {kind = "host", reference = "README.md", command = "python unixnu vendor_boot --stock firmware-dump/vendor_boot_a.img --ramdisk none --verify-against -o ../scratch/vendor_boot_verify.img -D ../UniXNU-tb321fu", revision = "e00c606ebccd83f236ff0118897e5fde92ace5f3", result = "vendor_boot_a.img reproduces byte for byte from its own ramdisk; 100663296 bytes, address 0x1000000"}
+  {kind = "host", reference = "README.md", command = "python unixnu vendor_boot --stock firmware-dump/vendor_boot_a.img --ramdisk none --verify-against -o ../scratch/vendor_boot_verify.img -D ../UniXNU-tb321fu", revision = "e00c606ebccd83f236ff0118897e5fde92ace5f3", result = "vendor_boot_a.img reproduces byte for byte from its own ramdisk; 100663296 bytes, address 0x1000000"},
+  {kind = "host", reference = "scripts/sign-images.sh", command = "bash scripts/sign-images.sh firmware-dump ../scratch/lockbl-images && python -I scripts/avb/avbinfo.py ../scratch/lockbl-images/slot-b/boot_b.img ../scratch/lockbl-images/slot-b/vbmeta_b.img", revision = "3b930ba098b3b928be000b9eb241e49ace51faa5", result = "Dry run with real vbmeta_a/boot_a dump and a 2 MiB stand-in boot.img: boot_b 100663296 B (testkey footer, rollback_index 1770249600, os_version 14, security_patch 2024-11-05), vbmeta_b 65536 B testkey with vendor_boot hash recomputed, avbsign verify OK; avbsign.py selftest and slot-b-retry.py --selftest print selftest ok"}
 ]
 
 [[area]]

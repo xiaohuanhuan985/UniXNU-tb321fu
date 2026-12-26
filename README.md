@@ -62,8 +62,27 @@ python3 UniXNU/unixnu vendor_boot --stock firmware-dump/vendor_boot_a.img --ramd
 
 1. **Linux/macOS 构建机**（或 fork 后跑本仓库 `.github/workflows/package.yml`）：`unixnu fetch` → `unixnu build kernel`（跑两遍以链接 PMGR 桥）。
 2. **Mu-Silicium 固件**：从 `uefi_a.img` 提取 vendor DXE 与 `uefiplat.cfg` → `Binaries/tb321fu`；按 `xbl_config_a.img` 本机内存图补全 `MemoryMapLib.c`。
-3. **锁 BL 刷写路线**：参考 tb710fu 的 `scripts/avb`（testkey 签名）、`slot-b-retry.py`、`android/flash-slot-b.sh`，把镜像送到未激活的 `_b` 槽并从 `_b` 启动；不需要解 BL。
+3. **锁 BL 刷写路线（不需要解 BL）**：本机 `vbmeta_a` 是 AOSP testkey 签名（`2597c218…`），链 `boot`（回滚位置 3）/`recovery`/`vbmeta_system` 并哈希 `dtbo`/`init_boot`/`vendor_boot`；`boot_a` footer `rollback_index=1770249600`、`os_version=14`、`security_patch=2024-11-05`。已从 tb710fu 移植 `scripts/avb/`（`avbinfo.py`、`avbsign.py`、`testkey_rsa4096.pem`）、`scripts/sign-images.sh`、`scripts/flash-slot-b.sh`、`scripts/android/flash-slot-b.sh`、`scripts/slot-b-retry.py`。
 4. 依次打通：2560×1600 GOP 显示（BOE 面板）→ UFS/根卷 → GPU（复用 tb710fu-macos 的 A750 驱动）→ 触控 → Wi-Fi → 音频 → 电源。
+
+## 锁 BL 路线（bootloader 保持锁定，全程不解 BL）
+
+原厂 `vbmeta_a` 用 AOSP testkey 签名，所以我们可以用同一把 testkey 给自建镜像签名，ABL 会接受；写入只在 root 的 Android 里进行（KernelSU + ADB Root 或 `su -c`），不碰 slot a、不用 fastboot、不刷 EDL：
+
+```bash
+# 1) 构建内核后生成 boot.img 与 vendor_boot.img（vendor_boot 用原厂 vendor_boot_a 重打包，默认布局已验证逐字节一致）
+unixnu status && unixnu build kernel -j "$(sysctl -n hw.ncpu)"   # 跑两遍链接 PMGR 桥
+# 2) 用 testkey 签出 slot b 的三件套（boot_b / vendor_boot_b / vbmeta_b），自动带 boot_a 的 os_version/security_patch
+bash scripts/sign-images.sh firmware-dump images                 # -> images/slot-b/ + SHA256SUMS
+# 3) 只写 slot b（先把 slot a 整条 AVB 链拷进 slot b，再覆盖上面三个文件），先 dry run
+bash scripts/flash-slot-b.sh images/slot-b
+bash scripts/flash-slot-b.sh images/slot-b --write               # 备份旧 slot b 到 firmware-dump/slot-b-backup-<时间>/
+# 4) 自行切到 slot b 后，把 boot_b 的重试次数从 7 改成 1，失败时更快回落 slot a
+python scripts/slot-b-retry.py --write 1                         # 回滚：--restore firmware-dump/gpt-<disk>-<时间>
+```
+
+- slot b 的 AVB 链分区（`vbmeta vbmeta_system pvmfw dtbo vendor_boot init_boot recovery boot`）在实机 by-name 中全部存在；没有文件的从 slot a 拷贝。
+- 写入前请确认 `MemoryMapLib.c` 剩余行已按 `xbl_config_a` 校正、UEFI FD 已构建；目前 `sign-images.sh` 已用实机 `vbmeta_a/boot_a` 的 dump 试签通过，但还没有可刷的 `images/boot.img`。
 
 ## 参考
 
