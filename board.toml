@@ -44,9 +44,10 @@ include_dirs = ["soc:dts"]
 
 [firmware]
 # Mu-Silicium checkout with uefi/ of this repository copied over it
-# (Platforms/Lenovo/tb321fuPkg, Resources/Configs/tb321fu.toml).
-# TODO(tb321fu): Binaries/tb321fu (stock Qualcomm DXE set + uefiplat.cfg from the device's uefi_a)
-# and MemoryMapLib.c must be filled from the tablet dump before the firmware builds.
+# (Platforms/Lenovo/tb321fuPkg, Resources/Configs/tb321fu.toml). Binaries/tb321fu/RawFiles is
+# extracted locally from the tablet's own uefi_a.img by UEFIReader and is not committed; with
+# TB321FU_VENDOR_HW = 0 the stock Qualcomm DXE binaries are not referenced and CI supplies
+# placeholders for the unused raw files. MemoryMapLib.c is filled from xbl_config_a's map.
 config = "tb321fu"
 dsc = "Platforms/Lenovo/tb321fuPkg/tb321fu.dsc"
 fd = "Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
@@ -65,6 +66,9 @@ ENABLE_SECUREBOOT = "0"
 # tags_addr 0x100 — the same values unixnu bootimg uses by default, so base/pagesize stay unset.
 
 [bootimg.image]
+# Must match [uefi_fd] in uefi/Resources/Configs/tb321fu.toml.
+base = 0xA7100000
+pagesize = 4096
 header_version = 4
 
 [payload]

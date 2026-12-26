@@ -5,6 +5,7 @@ name: package
 # Locked-BL route: the tablet stays locked (no BL unlock); images for slot b are signed with the
 # AOSP testkey scripts/avb/testkey_rsa4096.pem (scripts/sign-images.sh) and written to slot b from
 # rooted Android (scripts/flash-slot-b.sh). Stock vbmeta_a is testkey-signed, so ABL accepts it.
+# firmware: Mu-Silicium UEFI FD on a Linux runner with TB321FU_VENDOR_HW=0 (SimpleFbDxe path).
 # kernel: XNU kernel for tb321fu on a macOS runner (needs Xcode). Logs only are kept long;
 #         the kernel artifact lives one day because prelink pulls Apple kexts from the IPSW.
 # Adapted from UniXNU-tb710fu/.github/workflows/build.yml (tb710fu-only checks removed).
@@ -16,6 +17,10 @@ on:
     inputs:
       kernel:
         description: Build the XNU kernel (macOS runner)
+        type: boolean
+        default: true
+      firmware:
+        description: Build the Mu-Silicium UEFI FD (Linux runner, TB321FU_VENDOR_HW=0)
         type: boolean
         default: true
 
@@ -49,6 +54,76 @@ jobs:
           git -C /tmp/soc checkout -q "$commit"
           dtc -q -I dts -O dtb -i /tmp/soc/dts -o /tmp/tb321fu.dtb dts/tb321fu.dts
           echo "no-map regions: $(dtc -q -I dtb -O dts /tmp/tb321fu.dtb | grep -c no-map)"
+
+  firmware:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && inputs.firmware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: device
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          path: UniXNU
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-sheng
+          path: uefi
+      - name: tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 lld-18 llvm-18 make python3 device-tree-compiler nasm acpica-tools
+          ls -l /usr/lib/llvm-18/bin/{clang,lld-link,llvm-lib,llvm-rc}
+          clang-18 --version
+      - name: overlay device uefi/ (pkg, configs) and placeholder RawFiles
+        run: |
+          cp -a device/uefi/. uefi/
+          # uefi/Binaries/tb321fu is not committed (stock firmware blobs). With TB321FU_VENDOR_HW=0
+          # the vendor DXE drivers are not built or loaded; the FDF still requires each RawFiles
+          # path to exist, so create placeholders for the unused raw files.
+          grep -o 'Binaries/tb321fu/RawFiles/[^"[:space:]]*' device/uefi/Platforms/Lenovo/tb321fuPkg/Include/RAW.inc \
+            | sort -u | while read -r f; do
+              mkdir -p "uefi/$(dirname "$f")"
+              [ -e "uefi/$f" ] || printf 'placeholder\n' > "uefi/$f"
+            done
+          find uefi/Binaries -type f | wc -l
+      - name: configure
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./unixnu defconfig tb321fu_defconfig -D ../device
+      - name: firmware
+        working-directory: UniXNU
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PATH: /usr/lib/llvm-18/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        run: |
+          set -o pipefail
+          ./unixnu build firmware --uefi ../uefi --clang-bin /usr/lib/llvm-18/bin -j "$(nproc)" 2>&1 | tee ../firmware.log
+          test "$(stat -c %s ../uefi/Build/tb321fuPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd)" -eq 3145728
+          sha256sum ../uefi/Build/tb321fuPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd | tee ../firmware.sha256
+      - name: logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-logs
+          if-no-files-found: warn
+          path: |
+            firmware.log
+            UniXNU/out/tb321fu/**/*.log
+      - name: firmware fd
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          retention-days: 3
+          path: |
+            uefi/Build/tb321fuPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd
+            firmware.sha256
 
   kernel:
     needs: checks

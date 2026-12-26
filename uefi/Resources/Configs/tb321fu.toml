@@ -14,8 +14,9 @@ requires_kernel_header = true
 # UEFI FD Configs
 #
 [uefi_fd]
-# TODO(tb321fu): inherited from the tb710fu SM8650 layout; confirm against the TB321FU stock
-# uefiplat.cfg / xbl_config memory map before flashing (must match MemoryMapLib.c UEFI_FD row).
+# Stock xbl_config_a memory map has one UEFI_FD row 0xA7000000+0x400000. As on tb710fu, the
+# first 1 MiB (0xA7000000) is FD_Reserved and the Mu-Silicium FD lives at 0xA7100000+0x300000;
+# must match MemoryMapLib.c FD_Reserved / UEFI_FD rows and board.toml [bootimg.image] base.
 base = 0xA7100000
 size = 0x300000
 
