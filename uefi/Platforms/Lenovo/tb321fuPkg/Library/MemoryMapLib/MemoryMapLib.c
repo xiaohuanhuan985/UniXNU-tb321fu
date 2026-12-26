@@ -1,14 +1,14 @@
 #include <Library/MemoryMapLib.h>
 
-// TB321FU: this table started as the tb710fu SM8650 table and is only PARTIALLY updated from
-// the TB321FU live dump (docs/dump-facts.md, 2026-12-26). Updated rows: PIL_Reserved (live
-// mpss_region 0x8bc00000+0xf400000), RAM_High (live 16 GB SKU run 0x8c0000000+0x340000000),
-// Display_Demura removed (live FDT has no demura reservation, only zero-size placeholders).
-// Every remaining row must still be diffed against the tablet's stock UEFI map and the live
-// no-map reservations before flashing:
-//   firmware-dump/xbl_config_a.img        stock xbl memory map
-//   firmware-dump/uefi_a.img              uefiplat.cfg / FD base+size (ELF at 0, one FVH @0x1028)
-//   firmware-dump/live-fdt.dtb            exact reserved-memory (decoded in docs/dump-facts.md)
+// TB321FU: table derived from the stock UEFI memory map embedded in the tablet's own
+// firmware-dump/xbl_config_a.img (post-DDR config DTB, /memorymap node, "qcom,uefimem").
+// Reproduce it with:  python scripts/stock-memory-map.py firmware-dump/xbl_config_a.img MemoryMapLib.c
+// Differences from the stock DTB rows are deliberate and match tb710fu's Mu-Silicium layout:
+//   - stock UEFI_FD 0xA7000000+0x400000 is split into FD_Reserved / UEFI_FD (0xA7100000, 3 MiB,
+//     the Mu-Silicium FD) / UEFI_FD_Reserved, matching board.toml firmware base/size;
+//   - CPU_Vectors and the skipped 0x80000000 NOMAP run are not passed to DXE as HOBs;
+//   - RAM_High maps only the first 3 GiB of the 16 GB SKU's high DDR run (0x8c0000000+13 GiB)
+//     as conventional memory, the same window tb710fu proved for DarwinBoot's 2 GiB owned window.
 // scripts/check-memory-map.py checks the Conv rows against the live DTS no-map nodes.
 
 STATIC
@@ -24,16 +24,16 @@ gMemoryDescriptor[] = {
   {"UEFI_Log",            0x81CE4000, 0x00010000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"SMEM",                0x81D00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"PvmFw",               0x824A0000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
-  // Live 16 GB SKU FDT: mpss_region 0x8bc00000+0xf400000 (244 MiB, ends 0x9b000000), with
-  // mpss_dsm_region 0x86b00000+0x4900000 and mpss_dsm_region_2 0x8b400000+0x800000 before it.
-  // Written here as the tb710fu single PIL row resized to the live mpss_region; the DSM rows
-  // fall inside DXE_Heap below and still need a row of their own.
-  // TODO(tb321fu): split DSM and mpss properly once the stock xbl_config UEFI map is parsed.
-  {"PIL_Reserved",        0x8BC00000, 0x0F400000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
+  // Stock PIL_Reserved covers mpss (0x8bc00000..0x9b000000), q6/ipa/gpu/spss/spu/camera/
+  // video/cvp/cdsp and the following reserved gaps up to 0xa2b80000.
+  {"PIL_Reserved",        0x8BC00000, 0x16F80000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
+  // Stock demura panel-calibration buffer; ends exactly where DBI_Dump starts.
+  {"Display_Demura",      0xA3600000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
   {"DBI_Dump",           0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN},
   {"FD_Reserved",         0xA7000000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
   {"UEFI_FD",             0xA7100000, 0x00300000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
   {"UEFI_FD_Reserved",    0xA7400000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+  {"CPU_Vectors",         0xA7600000, 0x00001000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
   {"Info_Blk",            0xA7601000, 0x00001000, AddMem, SYS_MEM, SYS_MEM_CAP, RtData, WRITE_BACK_XN},
   {"MMU_PageTables",      0xA7602000, 0x00003000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},
   {"Log_Buffer",          0xA7605000, 0x00008000, AddMem, SYS_MEM, SYS_MEM_CAP, RtData, WRITE_BACK_XN},
@@ -43,16 +43,16 @@ gMemoryDescriptor[] = {
   {"FV_Region",           0xA7AD9000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},
   {"UEFI_RESV",           0xA7ED9000, 0x00127000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},
   {"Kernel",              0xA8000000, 0x10000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
-  // Stock heap runs to 0xD3A00000; it stops at 0xD3000000 here because the mainline
-  // board DT places rmtfs there (stock Android allocates rmtfs dynamically).
-  {"DXE_Heap",            0xB8000000, 0x1B000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
+  // Stock heap runs 0xB8000000..0xD3A00000 (0x1BA00000). The live TB321FU FDT has no rmtfs
+  // reservation there (rmtfs is allocated dynamically), so the full stock run is kept.
+  {"DXE_Heap",            0xB8000000, 0x1BA00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
   {"Display_Reserved",    0xD5100000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
   {"TZApps_Reserved",     0xD8800000, 0x1B000000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
-  // High DDR for DarwinBoot's 2 GiB owned window (board.toml owned_memory_size) and the DXE
-  // heap. Live 16 GB SKU FDT: 0x8c0000000 + 0x3_40000000 (13 GiB, ends 0xc00000000), formed by
-  // the adjacent runs 0x8c0000000+5 GiB and 0xa00000000+8 GiB. Not dumped on 12 GB SKUs.
-  // TODO(tb321fu): confirm how much of this run UEFI may hand out before the kernel owns it.
-  {"RAM_High",            0x8C0000000, 0x340000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
+  // High DDR for DarwinBoot's 2 GiB owned window (board.toml owned_memory_size). Live 16 GB SKU
+  // FDT: 0x8c0000000 + 0x340000000 (13 GiB, ends 0xc00000000); only the first 3 GiB are exposed
+  // as conventional memory, the same placement tb710fu proved, leaving the rest unmapped until
+  // a needed update widens the window.
+  {"RAM_High",            0x8C0000000, 0x0C0000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
 
   // Other Memory Regions
   {"IMEM_Base",           0x14680000, 0x0002A000, NoHob,  MMAP_IO, INITIALIZED, Conv,   NS_DEVICE},
@@ -76,8 +76,7 @@ gMemoryDescriptor[] = {
 VOID
 GetMemoryMap (
   OUT EFI_MEMORY_REGION_DESCRIPTOR **MemoryDescriptor,
-  OUT UINT8                         *MemoryDescriptorCount
-)
+  OUT UINT8                         *MemoryDescriptorCount)
 {
   // Pass Data
   *MemoryDescriptor      = gMemoryDescriptor;
