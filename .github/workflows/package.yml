@@ -1,6 +1,10 @@
 name: package
 
-# TB321FU checks: host-side selftests, memory-map overlap check, board DTS compile (Linux, cheap).
+# TB321FU checks: host-side selftests (incl. locked-BL testkey AVB signing + slot-b helpers),
+# memory-map overlap check, board DTS compile (Linux, cheap).
+# Locked-BL route: the tablet stays locked (no BL unlock); images for slot b are signed with the
+# AOSP testkey scripts/avb/testkey_rsa4096.pem (scripts/sign-images.sh) and written to slot b from
+# rooted Android (scripts/flash-slot-b.sh). Stock vbmeta_a is testkey-signed, so ABL accepts it.
 # kernel: XNU kernel for tb321fu on a macOS runner (needs Xcode). Logs only are kept long;
 #         the kernel artifact lives one day because prelink pulls Apple kexts from the IPSW.
 # Adapted from UniXNU-tb710fu/.github/workflows/build.yml (tb710fu-only checks removed).
@@ -32,7 +36,10 @@ jobs:
         run: |
           python3 scripts/gen-board-dts.py --selftest
           python3 scripts/check-memory-map.py --selftest
-          for s in scripts/*.sh; do bash -n "$s"; done
+          # Locked-BL (no bootloader unlock) route: testkey AVB signing + slot-b GPT retry helpers
+          python3 -I scripts/avb/avbsign.py selftest scripts/avb/testkey_rsa4096.pem
+          python3 -I scripts/slot-b-retry.py --selftest
+          for s in scripts/*.sh scripts/android/*.sh; do bash -n "$s"; done
       - name: UEFI memory map vs board DTS
         run: python3 scripts/check-memory-map.py
       - name: board DTS compiles against the pinned SoC DTSI
