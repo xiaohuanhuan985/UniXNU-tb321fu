@@ -1,0 +1,11 @@
+# Required firmware inputs: relative path | source | SHA-256 | consumer
+# None are committed. scripts/dump-firmware.sh copies them from the tablet into firmware-dump/.
+uefi_a.img       | /dev/block/by-name/uefi_a       | (record after dump) | Mu-Silicium Binaries/tb321fu (DXE drivers, uefiplat.cfg)
+xbl_a.img        | /dev/block/by-name/xbl_a        | (record after dump) | reference only
+xbl_config_a.img | /dev/block/by-name/xbl_config_a | (record after dump) | stock UEFI memory map (scripts/stock-memory-map.py)
+abl_a.img        | /dev/block/by-name/abl_a         | (record after dump) | boot image header/base check
+imagefv_a.img    | /dev/block/by-name/imagefv_a     | (record after dump) | splash/logo FV
+uefisecapp_a.img | /dev/block/by-name/uefisecapp_a | (record after dump) | UEFI variables
+vendor_boot_a.img| /dev/block/by-name/vendor_boot_a| (record after dump) | stock DTB: full reserved-memory, splash region
+live-fdt.dtb     | /sys/firmware/fdt (Android)      | (record after dump) | live DDR runs -> dts/tb321fu.dts memory, ADT
+qcom/sm8650/LENOVO/TB321FU/* | device firmware    | per file | GMU/ADSP/CDSP/touch panel firmware for later drivers
