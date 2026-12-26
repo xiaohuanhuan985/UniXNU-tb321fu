@@ -1,0 +1,98 @@
+# Lenovo Legion Y700 Gen 3 (2024) / Legion Tab Gen 3 — TB321FU. SM8650, arm64 target.
+# Hardware values: live device dump (firmware-dump/, 2026-12-26, 16 GB SKU; docs/dump-facts.md)
+# and mainline Linux TB321FU device tree (GUF296/tb321fu-linux, sm8650-lenovo-tb321fu.dtb).
+# SoC support: loolooc/UniXNU-sm8650-common. Target device runs locked bootloader + KernelSU root
+# (no BL unlock): the tb710fu-style locked-bootloader / slot-B workflow applies once flashing starts.
+schema_version = 2
+
+[board]
+example = false
+name = "tb321fu"
+soc = "SM8650"
+soc_source = "sm8650"
+# Bring-up profile: the arm64 iPadOS 17 path is the one proven on SM8650 (houji, tb710fu).
+# macOS 27.3 (arm64e) follows after UEFI, UFS and display work on this board.
+os_profile = "ipados-17.7.11-21H461"
+description = "Lenovo Legion Y700 Gen 3 (TB321FU)"
+kit = "tb321fu"
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "tb321fu_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8650.config", "os:configs/ipados.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+# The arm64 profile's archive plan plus the PMGR bridge (CONFIG_XNU_SHENG_PMGR). The bridge builder needs
+# the previous prelinked kernel as its reference; without one it links a no-op, so CI builds twice.
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "component:SoftwareAES",
+  "build-software-aes-bindings.py",
+  "build-mockfs-fixture.py",
+  "build-libpthread-kernel.py",
+  "build-platform-power.py",
+]
+
+[device_tree]
+# Generated: scripts/gen-board-dts.py <mainline sm8650-lenovo-tb321fu.dtb> <live-fdt.dtb>
+source = "device:dts/tb321fu.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+# Mu-Silicium checkout with uefi/ of this repository copied over it
+# (Platforms/Lenovo/tb321fuPkg, Resources/Configs/tb321fu.toml).
+# TODO(tb321fu): Binaries/tb321fu (stock Qualcomm DXE set + uefiplat.cfg from the device's uefi_a)
+# and MemoryMapLib.c must be filled from the tablet dump before the firmware builds.
+config = "tb321fu"
+dsc = "Platforms/Lenovo/tb321fuPkg/tb321fu.dsc"
+fd = "Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Mu_Basecore", "Silicium-ACPI"]
+packages = ["{uefi}", "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample", "{uefi}/Platforms/Lenovo", "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
+
+[firmware.defines]
+DEVICE_MODEL = "0"
+ENABLE_SECUREBOOT = "0"
+
+[bootimg]
+# Firmware DTB for the boot image: the device's own /sys/firmware/fdt (Silicium guide),
+# passed with --dtb firmware-dump/live-fdt.dtb (not committed).
+# Stock boot_a.img / vendor_boot_a.img headers (docs/dump-facts.md, 2026-12-26): Android boot
+# header v4, vendor_boot v4 page_size 4096, kernel_addr 0x8000, ramdisk_addr 0x1000000,
+# tags_addr 0x100 — the same values unixnu bootimg uses by default, so base/pagesize stay unset.
+
+[bootimg.image]
+header_version = 4
+
+[payload]
+volume = "TB321FUESP"
+# GKI-style boot has no ramdisk in boot (stock ramdisk_size=0), so the payload rides in
+# vendor_boot (100 663 296 B partition). unixnu vendor_boot --verify-against on the stock
+# vendor_boot_a.img reproduces it byte for byte and keeps the stock ramdisk_addr 0x1000000.
+size_mib = 64
+loader = "firmware"
+title = "UniXNU TB321FU"
+# -v prints the kernel log to the framebuffer; panic_screen draws panics on the panel.
+# TODO(tb321fu): add a ramoops console region after locating the stock ramoops layout
+# (tb710fu used its stock Android ramoops at 0xac340000).
+kernel_args = ["-v", "serial=3", "sheng-pmgr=2"]
+panic_screen = true
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"ipados-17.7.11-21H461" = "tb321fu_defconfig"
+
+[payload.adt]
+# SM8650 platform chip id, same as tb710fu/caihong (0xCF).
+chip_id = "207"
+# DarwinBoot window requested from UEFI conventional memory; 2 GiB as on tb710fu/caihong.
+# Live 16 GB SKU FDT: largest contiguous DDR run is 0x8c0000000..0xc00000000 (13 GiB), so a
+# 2 GiB window fits. Smaller SKUs (12 GB) are not dumped yet.
+owned_memory_size = "0x80000000"
+# Device seed: fastboot getvar chipid / SoC serial (firmware-dump/device-facts.txt). Never commit it.
+unique_chip_id = "required"
