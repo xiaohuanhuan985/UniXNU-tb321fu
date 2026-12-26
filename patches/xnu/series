@@ -1,5 +1,8 @@
 # Board patch paths, one per line in application order.
-# Currently none: TB321FU uses only arch/soc/os patches.
+# tb321fu-platform-hooks.patch: provides NULL/0/false defaults for the optional
+# ArmCpu weak_import platform hooks (PSCI idle/resume, external display, Sheng
+# sleep state) that XNU's static kernel link otherwise leaves undefined.
 # tb710fu's tb710fu-ramoops-console.patch was board-specific (its stock ramoops console zone at
 # 0xac340000 and its SM8650Q-AB 6-core assumptions); port it once the TB321FU stock ramoops
 # region is known from a firmware dump.
+tb321fu-platform-hooks.patch
